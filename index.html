@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="bn">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <meta name="description" content="NJ Personal AI Assistant">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/icon.svg">
+  <title>NJ – Personal AI</title>
+  <style>
+    :root{color-scheme:dark;font-family:system-ui,-apple-system,"Noto Sans Bengali",sans-serif}
+    *{box-sizing:border-box} body{margin:0;background:#0b1220;color:#eef2ff;min-height:100vh}
+    .app{max-width:760px;margin:auto;min-height:100vh;display:flex;flex-direction:column;padding:16px}
+    header{display:flex;align-items:center;gap:12px;padding:8px 0 18px}
+    .logo{width:48px;height:48px;border-radius:15px;background:linear-gradient(135deg,#6d5dfc,#14b8a6);display:grid;place-items:center;font-weight:900;font-size:21px}
+    h1{font-size:20px;margin:0}.sub{color:#9aa8c2;font-size:12px;margin-top:3px}
+    .tools{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+    select,button,textarea{font:inherit}
+    select{background:#18243a;color:#eaf0ff;border:1px solid #31415c;border-radius:12px;padding:9px;max-width:135px}
+    #chat{flex:1;display:flex;flex-direction:column;gap:12px;padding:10px 0 18px}
+    .bubble{max-width:88%;padding:13px 15px;border-radius:17px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere}
+    .assistant{background:#17243a;border:1px solid #263650;align-self:flex-start}
+    .user{background:#5146d8;align-self:flex-end}
+    .welcome{color:#aebbd1;text-align:center;margin:auto;max-width:340px;line-height:1.7}
+    .composer{position:sticky;bottom:0;background:#0b1220;padding:10px 0 max(10px,env(safe-area-inset-bottom));}
+    .inputrow{display:flex;gap:8px;align-items:flex-end}
+    textarea{flex:1;resize:none;min-height:48px;max-height:130px;border:1px solid #34435c;border-radius:15px;background:#142036;color:white;padding:13px;outline:none}
+    button{border:0;border-radius:14px;padding:12px 15px;background:#635bff;color:white;font-weight:700;cursor:pointer}
+    button.secondary{background:#1c2b43;border:1px solid #354660;color:#e8efff}
+    button:disabled{opacity:.5}
+    .under{display:flex;justify-content:space-between;color:#8492aa;font-size:11px;padding:8px 3px}
+    .notice{font-size:11px;color:#8291aa;text-align:center;padding:8px}
+    .mic.listening{background:#b45309}
+  </style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo">NJ</div>
+    <div><h1>NJ – Personal AI</h1><div class="sub">Your multilingual AI assistant</div></div>
+    <div class="tools">
+      <select id="language" aria-label="Speech language">
+        <option value="bn-BD">বাংলা</option><option value="en-US">English</option><option value="ar">العربية</option>
+      </select>
+      <select id="voice" aria-label="Voice">
+        <option value="female">Female</option><option value="male">Male</option>
+      </select>
+    </div>
+  </header>
+  <main id="chat">
+    <div class="welcome" id="welcome">আসসালামু আলাইকুম! আমি NJ।<br>আপনি লিখে বা মাইক্রোফোনে কথা বলে শুরু করতে পারেন।</div>
+  </main>
+  <section class="composer">
+    <div class="inputrow">
+      <button class="secondary mic" id="mic" title="Speak">🎙️</button>
+      <textarea id="message" rows="1" placeholder="NJ-কে কিছু বলুন..." aria-label="Message"></textarea>
+      <button id="send">Send</button>
+    </div>
+    <div class="under"><span id="status">Ready</span><span>Mic access requires permission</span></div>
+    <div class="notice">NJ-কে ফোন নিয়ন্ত্রণের অনুমতি স্বয়ংক্রিয়ভাবে দেওয়া হয় না।</div>
+  </section>
+</div>
+<script>
+const chat=document.getElementById('chat'), box=document.getElementById('message'), send=document.getElementById('send');
+const statusEl=document.getElementById('status'), mic=document.getElementById('mic');
+let history=[];
+function addBubble(role,text){document.getElementById('welcome')?.remove();const d=document.createElement('div');d.className='bubble '+role;d.textContent=text;chat.appendChild(d);chat.scrollTop=chat.scrollHeight;return d;}
+function speak(text){
+  if(!('speechSynthesis' in window)) return;
+  speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);
+  const lang=document.getElementById('language').value;u.lang=lang;
+  const wanted=document.getElementById('voice').value;
+  const voices=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(lang.slice(0,2).toLowerCase()));
+  const match=voices.find(v=>wanted==='female'?/female|woman|zira|samantha|google.*female/i.test(v.name):/male|man|david|mark|google.*male/i.test(v.name));
+  if(match)u.voice=match;speechSynthesis.speak(u);
+}
+async function submit(){
+ const text=box.value.trim();if(!text)return;
+ addBubble('user',text);box.value='';send.disabled=true;statusEl.textContent='NJ is thinking…';
+ history.push({role:'user',content:text});
+ const placeholder=addBubble('assistant','…');
+ try{
+   const r=await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({messages:history})});
+   const data=await r.json();if(!r.ok)throw new Error(data.error||'Request failed');
+   placeholder.textContent=data.reply;history.push({role:'assistant',content:data.reply});speak(data.reply);
+ }catch(e){placeholder.textContent='সমস্যা হয়েছে: '+e.message;}
+ finally{send.disabled=false;statusEl.textContent='Ready';box.focus();}
+}
+send.addEventListener('click',submit);
+box.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();submit();}});
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+if(SR){
+ const rec=new SR();rec.interimResults=false;rec.continuous=false;
+ mic.addEventListener('click',()=>{try{rec.lang=document.getElementById('language').value;rec.start();}catch(e){}});
+ rec.onstart=()=>{mic.classList.add('listening');statusEl.textContent='Listening…';};
+ rec.onend=()=>{mic.classList.remove('listening');statusEl.textContent='Ready';};
+ rec.onresult=e=>{box.value=e.results[0][0].transcript;submit();};
+ rec.onerror=()=>{statusEl.textContent='Microphone unavailable';};
+}else{mic.disabled=true;mic.title='Speech recognition is not supported in this browser';}
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('/sw.js').catch(()=>{}));
+</script>
+</body>
+</html>
